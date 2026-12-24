@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LeadForge — Free B2B Lead Engine</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+
+<div class="bg-glow"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 17l6-6 4 4 7-7"/><path d="M14 8h6v6"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <h1>LeadForge</h1>
+      <p>Free B2B lead engine · verified OpenStreetMap data</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="queue-chip" id="queueChip" title="Leads waiting to be written to your Google Sheet">
+      <span class="dot"></span>
+      <span id="queueText">Queue: 0</span>
+    </div>
+    <a class="ghost-btn" href="/api/export.csv?scope=queue" id="queueExport">Download queue</a>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ============ SEARCH CONSOLE ============ -->
+  <section class="card console">
+    <div class="console-head">
+      <h2>Build your lead list</h2>
+      <p>Pick a city and a business category. Leads are pulled live from the official OpenStreetMap dataset, then scored for quality.</p>
+    </div>
+
+    <div class="grid">
+      <!-- City -->
+      <div class="field city-field">
+        <label for="cityInput">City <span class="req">required</span></label>
+        <div class="input-shell">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s7-6.1 7-11a7 7 0 10-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
+          <input id="cityInput" type="text" placeholder="Search any city worldwide — e.g. Multan, Lahore, Dubai…" autocomplete="off" />
+          <button class="mini-clear" id="cityClear" title="Clear" aria-label="Clear city">×</button>
+        </div>
+        <div class="suggest" id="citySuggest" hidden></div>
+        <div class="chips" id="cityChips">
+          {% for c in popular_cities[:8] %}
+          <button class="chip" data-city="{{ c.name }}" data-country="{{ c.country }}">{{ c.name }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- Category -->
+      <div class="field">
+        <label for="categorySelect">Business category <span class="req">required</span></label>
+        <div class="input-shell select-shell">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+          <select id="categorySelect">
+            {% set ns = namespace(group='') %}
+            {% for cat in categories %}
+              {% if cat.group != ns.group %}
+                {% if ns.group != '' %}</optgroup>{% endif %}
+                <optgroup label="{{ cat.group }}">
+                {% set ns.group = cat.group %}
+              {% endif %}
+              <option value="{{ cat.id }}">{{ cat.label }}</option>
+            {% endfor %}
+            </optgroup>
+            <optgroup label="Custom">
+              <option value="custom">Other — type my own keyword…</option>
+            </optgroup>
+          </select>
+        </div>
+      </div>
+
+      <!-- Custom keyword -->
+      <div class="field" id="keywordField" hidden>
+        <label for="keywordInput">Your keyword <span class="req">required</span></label>
+        <div class="input-shell">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+          <input id="keywordInput" type="text" placeholder="e.g. marble factory, textile exporter, bakery" />
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-3">
+      <div class="field">
+        <label for="radiusRange">Search radius — <b id="radiusVal">8 km</b></label>
+        <input id="radiusRange" type="range" min="2" max="30" step="1" value="8" />
+      </div>
+      <div class="field">
+        <label for="limitSelect">Max leads to fetch</label>
+        <div class="input-shell select-shell">
+          <select id="limitSelect">
+            <option value="50">50 leads</option>
+            <option value="100" selected>100 leads</option>
+            <option value="200">200 leads</option>
+            <option value="400">400 leads</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>Lead filter</label>
+        <label class="switch-row" for="qualifiedOnly">
+          <input type="checkbox" id="qualifiedOnly" checked />
+          <span class="switch"></span>
+          <span class="switch-label">Qualified only <em>(phone or website)</em></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="console-actions">
+      <button class="primary-btn" id="runBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M13 2L4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5z"/></svg>
+        Generate leads
+      </button>
+      <span class="hint">Free · no API key · data © OpenStreetMap contributors (ODbL)</span>
+    </div>
+  </section>
+
+  <!-- ============ KPI STRIP ============ -->
+  <section class="kpis" id="kpis" hidden>
+    <div class="kpi"><span class="kpi-label">Leads found</span><b id="kpiFound">0</b><i></i></div>
+    <div class="kpi"><span class="kpi-label">Qualified</span><b id="kpiQualified" class="green">0</b><i></i></div>
+    <div class="kpi"><span class="kpi-label">With phone</span><b id="kpiPhone">0</b><i></i></div>
+    <div class="kpi"><span class="kpi-label">With website</span><b id="kpiWeb">0</b><i></i></div>
+    <div class="kpi"><span class="kpi-label">Avg. quality score</span><b id="kpiScore">0</b><i></i></div>
+    <div class="kpi"><span class="kpi-label">New in sheet queue</span><b id="kpiQueued" class="violet">0</b><i></i></div>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section class="card results" id="resultsCard" hidden>
+    <div class="results-head">
+      <div>
+        <h2 id="resultsTitle">Leads</h2>
+        <p id="resultsSub">—</p>
+      </div>
+      <div class="results-tools">
+        <div class="input-shell search-shell">
+          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+          <input id="filterInput" type="text" placeholder="Filter within results…" />
+        </div>
+        <div class="input-shell select-shell small">
+          <select id="sortSelect">
+            <option value="score">Sort: quality score</option>
+            <option value="name">Sort: name A–Z</option>
+            <option value="city">Sort: area</option>
+            <option value="grade">Sort: grade</option>
+          </select>
+        </div>
+        <button class="ghost-btn" id="exportBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/></svg>
+          CSV
+        </button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="leads">
+        <thead>
+          <tr>
+            <th class="cb"><input type="checkbox" id="selectAll" /></th>
+            <th>Business</th>
+            <th>Phone</th>
+            <th>Website</th>
+            <th>Area / Address</th>
+            <th class="num">Quality</th>
+            <th>Grade</th>
+            <th>Status</th>
+            <th class="act"></th>
+          </tr>
+        </thead>
+        <tbody id="leadBody"></tbody>
+      </table>
+      <div class="empty" id="emptyState" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        <h3>No leads match this view</h3>
+        <p>Loosen the filter, widen the radius, or try another category.</p>
+      </div>
+    </div>
+
+    <div class="results-foot">
+      <span id="rowCount">0 rows</span>
+      <div class="bulk">
+        <button class="ghost-btn" id="copySheet" title="Copy rows so you can paste them straight into any Google Sheet">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 012-2h8"/></svg>
+          Copy for Google Sheets
+        </button>
+        <button class="ghost-btn" id="copyPhones">Copy selected phones</button>
+        <button class="ghost-btn" id="exportSelected">Export selected</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SYNC PANEL ============ -->
+  <section class="card sync-card">
+    <div class="sync-left">
+      <div class="sheet-ico">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+      </div>
+      <div>
+        <h3>Google Sheets sync</h3>
+        <p id="syncText">0 leads waiting. Generate leads, then ask me in the chat to <b>“push to Google Sheets”</b> — they land in your master sheet with formatting, scoring and status columns ready.</p>
+      </div>
+    </div>
+    <div class="sync-right">
+      <a class="ghost-btn" href="{{ sheet_url }}" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/></svg>
+        Open master sheet
+      </a>
+      <button class="ghost-btn" id="refreshQueue">Refresh queue</button>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>LeadForge · 100% free data pipeline — no paid credits, no scraped directories.</span>
+    <span>Data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, ODbL 1.0 · verify contact details before outreach.</span>
+  </footer>
+</main>
+
+<!-- loading overlay -->
+<div class="overlay" id="overlay" hidden>
+  <div class="overlay-card">
+    <div class="spinner"></div>
+    <h3 id="overlayTitle">Searching OpenStreetMap…</h3>
+    <p id="overlaySub">Locating the city, then pulling official business listings and scoring them. <span id="overlayTimer" style="display:block;margin-top:8px;color:#818cf8;font-weight:600">0s</span></p>
+    <div class="steps" id="overlaySteps">
+      <span class="step active">Geocoding city</span>
+      <span class="step">Fetching businesses</span>
+      <span class="step">Qualifying &amp; scoring</span>
+    </div>
+  </div>
+</div>
+
+<!-- lead detail drawer -->
+<div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <h3 id="drawerName">—</h3>
+    <button class="mini-clear" id="drawerClose">×</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
